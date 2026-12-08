@@ -1,22 +1,37 @@
+
 const { Pool } = require('pg');
 const { dbConfig } = require('../config/env');
 
-const pool = new Pool(dbConfig);
+if (!dbConfig || !dbConfig.connectionString) {
+  console.error('FATAL: DATABASE_URL is missing.');
+  process.exit(1);
+}
 
-pool.on('error', (err) => {
-  console.error('Unexpected PostgreSQL pool error:', err.message);
+const pool = new Pool({
+  ...dbConfig,
+  connectionTimeoutMillis: 10000,
+  idleTimeoutMillis: 30000,
+  max: 10,
 });
 
-/**
- * Execute a callback inside an explicit PostgreSQL transaction.
- * Automatically commits on success and rolls back on any thrown error.
- */
+pool.on('connect', () => {
+  console.log('PostgreSQL connection established.');
+});
+
+pool.on('error', (err) => {
+  console.error('Unexpected PostgreSQL pool error:', err);
+});
+
 async function withTransaction(callback) {
   const client = await pool.connect();
+
   try {
     await client.query('BEGIN');
+
     const result = await callback(client);
+
     await client.query('COMMIT');
+
     return result;
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
