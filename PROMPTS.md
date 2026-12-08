@@ -52,4 +52,17 @@ This document tracks the development process, prompts, issues encountered, corre
 ### Issues & Corrections
 - **Vitest CommonJS import error:** Initially created `vitest.config.js` and `tests/auth.test.js` using `require('vitest')`, which Vitest 2.1.9 rejects in CJS modules. Converted test files to ESM (`.mjs`) using `createRequire` to import the CommonJS Express `app` and `pool`. All 7 integration tests passed against PostgreSQL (`2.90s`).
 
+---
+
+## Phase 3: Event Management & Live Inventory API
+
+### Implementation
+- Added `backend/src/services/events.service.js` and `backend/src/routes/events.routes.js`:
+  - `POST /api/events` (authenticated `organiser` role only; validates name, positive integer capacity, optional description/location/category/eventDate).
+  - `GET /api/events` (supports `search` and `category` query parameters) and `GET /api/events/:id`.
+  - `GET /api/events/mine` (organiser dashboard endpoint listing only the signed-in organiser's events).
+- Computed live inventory in SQL using separate pre-aggregated CTEs (`active_holds_agg` filtering `status = 'active' AND expires_at > NOW()`, and `confirmed_bookings_agg` filtering `status = 'confirmed'`) so joining `holds` and `bookings` never causes row-multiplication overcounts, maintaining `available_seats = capacity - held_seats - confirmed_seats`.
+- Added `backend/tests/events.test.mjs` (4 integration tests); all 11 backend tests passed.
+
+
 

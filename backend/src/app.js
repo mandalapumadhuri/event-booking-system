@@ -4,6 +4,7 @@ const helmet = require('helmet');
 const { frontendUrl } = require('./config/env');
 const { pool } = require('./db/pool');
 const authRoutes = require('./routes/auth.routes');
+const eventsRoutes = require('./routes/events.routes');
 const { notFoundHandler, errorHandler } = require('./utils/errors');
 
 const app = express();
@@ -27,6 +28,7 @@ app.get('/api/health', async (_req, res, next) => {
 });
 
 app.use('/api/auth', authRoutes);
+app.use('/api/events', eventsRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
