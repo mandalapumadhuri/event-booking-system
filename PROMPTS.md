@@ -75,6 +75,19 @@ This document tracks the development process, prompts, issues encountered, corre
   - Background expiration sweeper (`startHoldSweeper` using `.unref()` and cleared on graceful shutdown) periodically marks stale active holds as `'expired'`.
 - Added `backend/tests/holds.test.mjs` (6 integration tests, including 10 simultaneous requests racing for 1 seat and 5x2-seat concurrent requests against capacity 5). All 17 backend tests passed.
 
+---
+
+## Phase 5: Idempotent Booking Confirmation & Cancellation
+
+### Implementation
+- Added `backend/src/services/bookings.service.js` and `backend/src/routes/bookings.routes.js`:
+  - `POST /api/bookings/confirm`: Checks `(user_id, idempotency_key)` before and after acquiring `FOR UPDATE` on the `holds` row, enforces ownership (`403 FORBIDDEN`), rejects expired/cancelled/already-confirmed holds (`409`), transitions `holds.status = 'confirmed'`, and inserts into `bookings` copying `user_id`, `event_id`, and `seat_count` from the locked hold. Rejects reusing an `idempotencyKey` for a different `holdId` with `409 IDEMPOTENCY_KEY_REUSED`.
+  - `DELETE /api/bookings/:id`: Enforces ownership (`403`), sets `status = 'cancelled', cancelled_at = NOW()`, and immediately returns seats to available inventory without deleting audit/idempotency records.
+  - `GET /api/my-bookings` (and `/api/bookings/mine`): Lazily expires lapsed holds for the current user and returns all holds and bookings joined with event metadata.
+- **Subtle Bug Caught:** When rejecting an expired hold inside `withTransaction`, throwing `AppError` triggers a `ROLLBACK`, which would undo an `UPDATE holds SET status = 'expired'` inside the same transaction. Fixed by persisting `'expired'` via a non-throwing follow-up update after rollback while still blocking expired holds via `expires_at <= NOW()` everywhere.
+- Added `backend/tests/bookings.test.mjs` (6 integration tests covering confirmation, concurrent & sequential idempotent retries, duplicate prevention, expired hold rejection, ownership rejection, cancellation & inventory reconciliation). All 23 backend tests passed.
+
+
 
 
 

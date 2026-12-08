@@ -6,7 +6,10 @@ const { pool } = require('./db/pool');
 const authRoutes = require('./routes/auth.routes');
 const eventsRoutes = require('./routes/events.routes');
 const holdsRoutes = require('./routes/holds.routes');
-const { notFoundHandler, errorHandler } = require('./utils/errors');
+const bookingsRoutes = require('./routes/bookings.routes');
+const { authenticate } = require('./middleware/auth');
+const { getMyBookingsAndHolds } = require('./services/bookings.service');
+const { notFoundHandler, errorHandler, asyncHandler } = require('./utils/errors');
 
 const app = express();
 
@@ -31,6 +34,15 @@ app.get('/api/health', async (_req, res, next) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/events', eventsRoutes);
 app.use('/api/holds', holdsRoutes);
+app.use('/api/bookings', bookingsRoutes);
+app.get(
+  '/api/my-bookings',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    const result = await getMyBookingsAndHolds(req.user.id);
+    res.status(200).json(result);
+  })
+);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
