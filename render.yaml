@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: seatlock-backend
+    runtime: node
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: npm run migrate && npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOLD_TTL_SECONDS
+        value: "600"
+      - key: HOLD_SWEEP_INTERVAL_MS
+        value: "15000"
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: FRONTEND_URL
+        sync: false
