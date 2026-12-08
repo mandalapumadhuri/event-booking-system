@@ -26,3 +26,17 @@ This document tracks the development process, prompts, issues encountered, corre
    - Initialized Git and `.gitignore` before creating `.env` so database credentials and JWT secrets are never committed.
 3. **Configurable Hold TTL:**
    - Default hold expiration set to `600` seconds (10 minutes) via `HOLD_TTL_SECONDS` environment variable.
+
+---
+
+## Phase 1: Schema Audit, Additive Migrations & Rollback Safety
+
+### Audit Findings & Corrections
+- Audited `backend/scripts/inspect-db.js` and fixed identifier quoting (`quoteIdent` escaping `"`), PostgreSQL transaction-level `BEGIN READ ONLY`, base-table column filtering, and the `pg_constraint` join on `conrelid` so constraints from multiple tables cannot collide.
+- Read-only integrity inspection of existing data revealed a pre-existing mismatch in `event_booking_db`: `bookings` row `1` (`seat_count = 10`) references `holds` row `1` (`seat_count = 5`, `status = 'active'`, `expires_at <= NOW()`). We preserved all existing rows (`users: 2`, `events: 1`, `holds: 1`, `bookings: 1`) untouched and designed Phase 4–5 application transactions to copy `user_id`, `event_id`, and `seat_count` directly from the locked `holds` row while transitioning `holds.status` to `'confirmed'`.
+
+### Migration Design Decisions
+- Created `001_baseline_if_missing.sql` (`CREATE TABLE IF NOT EXISTS` matching existing tables) so fresh deployments initialize cleanly without affecting existing tables.
+- Created `002_additive_columns_and_indexes.sql` adding `events` metadata (`description`, `event_date`, `location`, `category`), `bookings` cancellation fields (`status`, `cancelled_at`, `bookings_status_check`), and 5 composite/FK lookup indexes.
+- Created explicit rollback SQL scripts under `backend/migrations/rollback/` (`*.down.sql`), kept outside the top-level `migrations/` directory so `migrate.js` never auto-executes them.
+

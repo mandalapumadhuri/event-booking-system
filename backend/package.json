@@ -5,7 +5,8 @@
   "main": "src/server.js",
   "type": "commonjs",
   "scripts": {
-    "inspect-db": "node scripts/inspect-db.js"
+    "inspect-db": "node scripts/inspect-db.js",
+    "migrate": "node scripts/migrate.js"
   },
   "dependencies": {
     "dotenv": "^16.4.7",
