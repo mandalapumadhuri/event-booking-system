@@ -87,6 +87,21 @@ This document tracks the development process, prompts, issues encountered, corre
 - **Subtle Bug Caught:** When rejecting an expired hold inside `withTransaction`, throwing `AppError` triggers a `ROLLBACK`, which would undo an `UPDATE holds SET status = 'expired'` inside the same transaction. Fixed by persisting `'expired'` via a non-throwing follow-up update after rollback while still blocking expired holds via `expires_at <= NOW()` everywhere.
 - Added `backend/tests/bookings.test.mjs` (6 integration tests covering confirmation, concurrent & sequential idempotent retries, duplicate prevention, expired hold rejection, ownership rejection, cancellation & inventory reconciliation). All 23 backend tests passed.
 
+---
+
+## Phase 6: React + Vite + Tailwind CSS Frontend
+
+### Implementation
+- Scaffolded `frontend/` with React 18, Vite, React Router, Tailwind CSS, and `lucide-react`.
+- Implemented all 8 required pages:
+  - `HomePage` (`/`), `RegisterPage` (`/register`), `LoginPage` (`/login`), `EventsPage` (`/events`), `EventDetailPage` (`/events/:id`), `HoldConfirmPage` (`/holds/:id`), `MyBookingsPage` (`/my-bookings`), and `OrganiserDashboardPage` (`/organiser`).
+- Added live `CountdownTimer` synced to `hold.expiresAt`, client-generated `crypto.randomUUID()` idempotency keys persisted across retries per confirmation attempt, loading skeletons, and responsive mobile navigation.
+- Added `frontend/vercel.json` and `frontend/public/_redirects` for SPA deep-link routing on deployment platforms.
+
+### Technical Decisions (Cross-Origin Incognito Compatibility)
+- Modern browsers block third-party cookies in incognito mode when the frontend (e.g., Vercel) and backend (e.g., Render) are hosted on separate domains. Updated `frontend/src/api/client.js` to send `Authorization: Bearer <token>` from `localStorage` in addition to `credentials: 'include'`, and updated `backend/src/app.js` to support comma-separated `FRONTEND_URL` CORS origins.
+
+
 
 
 
