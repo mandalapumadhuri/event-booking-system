@@ -40,3 +40,16 @@ This document tracks the development process, prompts, issues encountered, corre
 - Created `002_additive_columns_and_indexes.sql` adding `events` metadata (`description`, `event_date`, `location`, `category`), `bookings` cancellation fields (`status`, `cancelled_at`, `bookings_status_check`), and 5 composite/FK lookup indexes.
 - Created explicit rollback SQL scripts under `backend/migrations/rollback/` (`*.down.sql`), kept outside the top-level `migrations/` directory so `migrate.js` never auto-executes them.
 
+---
+
+## Phase 2: Backend Foundation & Authentication
+
+### Implementation
+- Added Express app (`backend/src/app.js`), server lifecycle (`backend/src/server.js`), centralized error handling (`backend/src/utils/errors.js`), JWT + HTTP-only cookie auth middleware (`backend/src/middleware/auth.js`), and auth service/routes (`POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, plus `GET /api/health`).
+- Password hashing uses `bcryptjs` (cost factor 12), emails are trimmed and lowercased, and `password_hash` is never returned in API responses.
+- Preserved existing `users.role` domain (`'user' | 'organiser'`).
+
+### Issues & Corrections
+- **Vitest CommonJS import error:** Initially created `vitest.config.js` and `tests/auth.test.js` using `require('vitest')`, which Vitest 2.1.9 rejects in CJS modules. Converted test files to ESM (`.mjs`) using `createRequire` to import the CommonJS Express `app` and `pool`. All 7 integration tests passed against PostgreSQL (`2.90s`).
+
+
