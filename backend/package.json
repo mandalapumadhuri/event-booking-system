@@ -1,0 +1,14 @@
+{
+  "name": "event-booking-backend",
+  "version": "1.0.0",
+  "description": "Limited-Capacity Event Booking System backend (Node.js + Express + PostgreSQL)",
+  "main": "src/server.js",
+  "type": "commonjs",
+  "scripts": {
+    "inspect-db": "node scripts/inspect-db.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "pg": "^8.13.3"
+  }
+}
