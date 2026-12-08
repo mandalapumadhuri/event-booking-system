@@ -64,5 +64,17 @@ This document tracks the development process, prompts, issues encountered, corre
 - Computed live inventory in SQL using separate pre-aggregated CTEs (`active_holds_agg` filtering `status = 'active' AND expires_at > NOW()`, and `confirmed_bookings_agg` filtering `status = 'confirmed'`) so joining `holds` and `bookings` never causes row-multiplication overcounts, maintaining `available_seats = capacity - held_seats - confirmed_seats`.
 - Added `backend/tests/events.test.mjs` (4 integration tests); all 11 backend tests passed.
 
+---
+
+## Phase 4: Seat Holds, Expiration & Concurrency Safety
+
+### Implementation
+- Added `backend/src/services/holds.service.js` and `backend/src/routes/holds.routes.js`:
+  - `POST /api/holds`: Acquires `SELECT ... FROM events WHERE id = $1 FOR UPDATE` inside a PostgreSQL transaction, expires stale holds for that event, computes `held_seats + confirmed_seats`, rejects insufficient capacity with `409 INSUFFICIENT_SEATS`, and creates a hold with server-assigned `expires_at = NOW() + (HOLD_TTL_SECONDS * INTERVAL '1 second')`.
+  - `GET /api/holds/:id` & `DELETE /api/holds/:id`: Enforce `hold.user_id === req.user.id` (`403 FORBIDDEN` otherwise) and lazily expire lapsed holds.
+  - Background expiration sweeper (`startHoldSweeper` using `.unref()` and cleared on graceful shutdown) periodically marks stale active holds as `'expired'`.
+- Added `backend/tests/holds.test.mjs` (6 integration tests, including 10 simultaneous requests racing for 1 seat and 5x2-seat concurrent requests against capacity 5). All 17 backend tests passed.
+
+
 
 
