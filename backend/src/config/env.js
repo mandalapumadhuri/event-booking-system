@@ -1,34 +1,17 @@
-
-const dotenv = require('dotenv');
 const path = require('path');
+const dotenv = require('dotenv');
 
-// Load local .env file for development.
-// Render environment variables are loaded automatically.
-dotenv.config({
-  path: path.resolve(__dirname, '../../../.env'),
-});
+dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
 
 const nodeEnv = process.env.NODE_ENV || 'development';
-const isProduction = nodeEnv === 'production';
 
-const databaseUrl = process.env.DATABASE_URL;
-
-if (isProduction && !databaseUrl) {
-  console.error('FATAL: DATABASE_URL environment variable is required.');
-  process.exit(1);
-}
-
-if (isProduction && !process.env.JWT_SECRET) {
-  console.error('FATAL: JWT_SECRET environment variable is required.');
-  process.exit(1);
-}
-
-const dbConfig = databaseUrl
+const dbConfig = process.env.DATABASE_URL
   ? {
-      connectionString: databaseUrl,
-      ssl: process.env.PGSSL === 'false'
-        ? false
-        : isProduction
+      connectionString: process.env.DATABASE_URL,
+      ssl:
+        process.env.PGSSL === 'false'
+          ? false
+          : nodeEnv === 'production'
           ? { rejectUnauthorized: false }
           : false,
     }

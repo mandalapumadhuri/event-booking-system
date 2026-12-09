@@ -1,13 +1,6 @@
-
 const { pool, withTransaction } = require('../db/pool');
-const {
-  holdTtlSeconds,
-  holdSweepIntervalMs
-} = require('../config/env');
-const {
-  AppError,
-  parsePositiveIntId
-} = require('../utils/errors');
+const { holdTtlSeconds, holdSweepIntervalMs } = require('../config/env');
+const { AppError, parsePositiveIntId } = require('../utils/errors');
 
 function formatHoldRow(row) {
   return {
@@ -29,11 +22,7 @@ async function createHold(userId, { eventId, seatCount }) {
   const cleanEventId = parsePositiveIntId(eventId, 'eventId');
   const parsedSeats = Number(seatCount);
 
-  if (
-    !Number.isInteger(parsedSeats) ||
-    parsedSeats <= 0 ||
-    parsedSeats > 10000
-  ) {
+  if (!Number.isInteger(parsedSeats) || parsedSeats <= 0 || parsedSeats > 10000) {
     throw new AppError(
       400,
       'VALIDATION_ERROR',
@@ -42,6 +31,8 @@ async function createHold(userId, { eventId, seatCount }) {
   }
 
   return withTransaction(async (client) => {
+    // G1: Lock the target event row exclusively so concurrent holds for the
+    // same event serialize cleanly and cannot oversell capacity.
     const eventRes = await client.query(
       `SELECT id, name, capacity
        FROM events
@@ -56,6 +47,7 @@ async function createHold(userId, { eventId, seatCount }) {
 
     const event = eventRes.rows[0];
 
+    // G2: Expire any lapsed holds for this event inside the event lock before counting.
     await client.query(
       `UPDATE holds
        SET status = 'expired'
@@ -65,33 +57,24 @@ async function createHold(userId, { eventId, seatCount }) {
       [cleanEventId]
     );
 
+    // G5: Compute exact occupied seats from active holds + confirmed bookings.
     const occupancyRes = await client.query(
       `SELECT
          COALESCE((
            SELECT SUM(seat_count)
            FROM holds
-           WHERE event_id = $1
-             AND status = 'active'
-             AND expires_at > NOW()
+           WHERE event_id = $1 AND status = 'active' AND expires_at > NOW()
          ), 0)::int AS held_seats,
          COALESCE((
            SELECT SUM(seat_count)
            FROM bookings
-           WHERE event_id = $1
-             AND status = 'confirmed'
+           WHERE event_id = $1 AND status = 'confirmed'
          ), 0)::int AS confirmed_seats`,
       [cleanEventId]
     );
 
-    const {
-      held_seats: heldSeats,
-      confirmed_seats: confirmedSeats
-    } = occupancyRes.rows[0];
-
-    const availableSeats =
-      Number(event.capacity) -
-      Number(heldSeats) -
-      Number(confirmedSeats);
+    const { held_seats: heldSeats, confirmed_seats: confirmedSeats } = occupancyRes.rows[0];
+    const availableSeats = Number(event.capacity) - heldSeats - confirmedSeats;
 
     if (parsedSeats > availableSeats) {
       throw new AppError(
@@ -107,24 +90,17 @@ async function createHold(userId, { eventId, seatCount }) {
       );
     }
 
-    const ttl =
-      Number.isInteger(holdTtlSeconds) && holdTtlSeconds > 0
-        ? holdTtlSeconds
-        : 600;
+    const ttl = Number.isInteger(holdTtlSeconds) && holdTtlSeconds > 0 ? holdTtlSeconds : 600;
 
     const holdRes = await client.query(
-      `INSERT INTO holds
-       (user_id, event_id, seat_count, status, expires_at)
-       VALUES ($1, $2, $3, 'active',
-       NOW() + ($4 * INTERVAL '1 second'))
-       RETURNING id, user_id, event_id, seat_count,
-       status, expires_at, created_at`,
+      `INSERT INTO holds (user_id, event_id, seat_count, status, expires_at)
+       VALUES ($1, $2, $3, 'active', NOW() + ($4 * INTERVAL '1 second'))
+       RETURNING id, user_id, event_id, seat_count, status, expires_at, created_at`,
       [userId, cleanEventId, parsedSeats, ttl]
     );
 
     const hold = formatHoldRow(holdRes.rows[0]);
     hold.eventName = event.name;
-
     return hold;
   });
 }
@@ -135,10 +111,8 @@ async function getHoldById(userId, rawHoldId) {
   return withTransaction(async (client) => {
     const res = await client.query(
       `SELECT
-         h.id, h.user_id, h.event_id, h.seat_count,
-         h.status, h.expires_at, h.created_at,
-         e.name AS event_name,
-         e.event_date, e.location, e.category,
+         h.id, h.user_id, h.event_id, h.seat_count, h.status, h.expires_at, h.created_at,
+         e.name AS event_name, e.event_date, e.location, e.category,
          (h.expires_at <= NOW()) AS is_past_expiry
        FROM holds h
        JOIN events e ON e.id = h.event_id
@@ -153,19 +127,14 @@ async function getHoldById(userId, rawHoldId) {
 
     const row = res.rows[0];
 
+    // G4: Backend ownership enforcement
     if (String(row.user_id) !== String(userId)) {
-      throw new AppError(
-        403,
-        'FORBIDDEN',
-        'You do not have permission to access this hold'
-      );
+      throw new AppError(403, 'FORBIDDEN', 'You do not have permission to access this hold');
     }
 
+    // G2: Lazy expiration on read if TTL has passed
     if (row.status === 'active' && row.is_past_expiry) {
-      await client.query(
-        `UPDATE holds SET status = 'expired' WHERE id = $1`,
-        [holdId]
-      );
+      await client.query(`UPDATE holds SET status = 'expired' WHERE id = $1`, [holdId]);
       row.status = 'expired';
     }
 
@@ -179,8 +148,7 @@ async function cancelHold(userId, rawHoldId) {
   return withTransaction(async (client) => {
     const res = await client.query(
       `SELECT
-         id, user_id, event_id, seat_count,
-         status, expires_at, created_at,
+         id, user_id, event_id, seat_count, status, expires_at, created_at,
          (expires_at <= NOW()) AS is_past_expiry
        FROM holds
        WHERE id = $1
@@ -194,12 +162,9 @@ async function cancelHold(userId, rawHoldId) {
 
     const hold = res.rows[0];
 
+    // G4: Only the owner may cancel their hold
     if (String(hold.user_id) !== String(userId)) {
-      throw new AppError(
-        403,
-        'FORBIDDEN',
-        'You can only cancel your own holds'
-      );
+      throw new AppError(403, 'FORBIDDEN', 'You can only cancel your own holds');
     }
 
     if (hold.status === 'confirmed') {
@@ -210,22 +175,11 @@ async function cancelHold(userId, rawHoldId) {
       );
     }
 
-    if (
-      hold.status === 'expired' ||
-      (hold.status === 'active' && hold.is_past_expiry)
-    ) {
+    if (hold.status === 'expired' || (hold.status === 'active' && hold.is_past_expiry)) {
       if (hold.status === 'active') {
-        await client.query(
-          `UPDATE holds SET status = 'expired' WHERE id = $1`,
-          [holdId]
-        );
+        await client.query(`UPDATE holds SET status = 'expired' WHERE id = $1`, [holdId]);
       }
-
-      throw new AppError(
-        409,
-        'HOLD_EXPIRED',
-        'This hold has already expired'
-      );
+      throw new AppError(409, 'HOLD_EXPIRED', 'This hold has already expired');
     }
 
     if (hold.status === 'cancelled') {
@@ -236,8 +190,7 @@ async function cancelHold(userId, rawHoldId) {
       `UPDATE holds
        SET status = 'cancelled'
        WHERE id = $1
-       RETURNING id, user_id, event_id, seat_count,
-       status, expires_at, created_at`,
+       RETURNING id, user_id, event_id, seat_count, status, expires_at, created_at`,
       [holdId]
     );
 
@@ -253,37 +206,21 @@ async function expireStaleHolds() {
        AND expires_at <= NOW()
      RETURNING id`
   );
-
   return res.rowCount || 0;
 }
 
 function startHoldSweeper() {
-  const intervalMs =
-    Number(holdSweepIntervalMs) > 0
-      ? Number(holdSweepIntervalMs)
-      : 15000;
-
-  const timer = setInterval(async () => {
-    try {
-      const expiredCount = await expireStaleHolds();
-
-      if (expiredCount > 0) {
-        console.log(
-          `Hold sweeper: expired ${expiredCount} stale hold(s).`
-        );
-      }
-    } catch (err) {
-      console.error('Hold expiration sweeper error:', err);
-      console.error('Error code:', err.code);
-      console.error('Error detail:', err.detail);
-      console.error('Error stack:', err.stack);
-    }
+  const intervalMs = holdSweepIntervalMs > 0 ? holdSweepIntervalMs : 15000;
+  const timer = setInterval(() => {
+    expireStaleHolds().catch((err) => {
+      console.error('Hold expiration sweeper error:', err.message);
+    });
   }, intervalMs);
 
+  // Do not prevent Node process from exiting cleanly
   if (typeof timer.unref === 'function') {
     timer.unref();
   }
-
   return timer;
 }
 
