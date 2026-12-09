@@ -7,6 +7,7 @@ const authRoutes = require('./routes/auth.routes');
 const eventsRoutes = require('./routes/events.routes');
 const holdsRoutes = require('./routes/holds.routes');
 const bookingsRoutes = require('./routes/bookings.routes');
+const demoRoutes = require('./routes/demo.routes');
 const { authenticate } = require('./middleware/auth');
 const { getMyBookingsAndHolds } = require('./services/bookings.service');
 const { notFoundHandler, errorHandler, asyncHandler } = require('./utils/errors');
@@ -45,6 +46,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/events', eventsRoutes);
 app.use('/api/holds', holdsRoutes);
 app.use('/api/bookings', bookingsRoutes);
+app.use('/api/demo', demoRoutes);
 app.get(
   '/api/my-bookings',
   authenticate,
