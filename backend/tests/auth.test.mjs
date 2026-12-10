@@ -146,9 +146,41 @@ describe('Phase 2: Health & Authentication API', () => {
     expect(meCookieRes.body.user.email).toBe(email);
   });
 
-  it('POST /api/auth/logout clears auth_token cookie', async () => {
-    const res = await request(app).post('/api/auth/logout');
+  it('POST /api/auth/logout clears auth_token cookie and immediately revokes Bearer JWT', async () => {
+    const anonRes = await request(app).post('/api/auth/logout');
+    expect(anonRes.status).toBe(200);
+    expect(anonRes.headers['set-cookie'][0]).toContain('auth_token=;');
+
+    const email = testEmail('logout_revoke');
+    const regRes = await request(app).post('/api/auth/register').send({
+      name: 'Revoke Tester',
+      email,
+      password: 'SecurePassword123',
+    });
+    const token = regRes.body.token;
+
+    const beforeLogout = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${token}`);
+    expect(beforeLogout.status).toBe(200);
+
+    const res = await request(app)
+      .post('/api/auth/logout')
+      .set('Authorization', `Bearer ${token}`);
     expect(res.status).toBe(200);
     expect(res.headers['set-cookie'][0]).toContain('auth_token=;');
+
+    const afterLogoutMe = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${token}`);
+    expect(afterLogoutMe.status).toBe(401);
+    expect(afterLogoutMe.body.error.code).toBe('TOKEN_REVOKED');
+
+    const afterLogoutHold = await request(app)
+      .post('/api/holds')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ eventId: 1, seatCount: 1 });
+    expect(afterLogoutHold.status).toBe(401);
+    expect(afterLogoutHold.body.error.code).toBe('TOKEN_REVOKED');
   });
 });

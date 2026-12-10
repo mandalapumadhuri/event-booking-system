@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { pool } = require('../db/pool');
@@ -25,9 +26,32 @@ function signAuthToken(user) {
     {
       sub: String(user.id),
       role: user.role,
+      jti: crypto.randomUUID(),
     },
     jwtSecret,
     { expiresIn: jwtExpiresIn }
+  );
+}
+
+async function revokeToken(token) {
+  if (!token || !jwtSecret) return;
+  let payload;
+  try {
+    payload = jwt.verify(token, jwtSecret);
+  } catch {
+    return;
+  }
+  if (!payload?.jti) return;
+
+  const expiresAt = payload.exp
+    ? new Date(payload.exp * 1000).toISOString()
+    : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+  await pool.query(
+    `INSERT INTO revoked_tokens (jti, user_id, expires_at)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (jti) DO NOTHING`,
+    [String(payload.jti), payload.sub || null, expiresAt]
   );
 }
 
@@ -100,5 +124,6 @@ async function loginUser({ email, password }) {
 module.exports = {
   registerUser,
   loginUser,
+  revokeToken,
   sanitizeUser,
 };

@@ -1,7 +1,7 @@
 const express = require('express');
 const { nodeEnv } = require('../config/env');
-const { authenticate } = require('../middleware/auth');
-const { registerUser, loginUser } = require('../services/auth.service');
+const { authenticate, extractToken } = require('../middleware/auth');
+const { registerUser, loginUser, revokeToken } = require('../services/auth.service');
 const { asyncHandler } = require('../utils/errors');
 
 const router = express.Router();
@@ -36,15 +36,22 @@ router.post(
   })
 );
 
-router.post('/logout', (_req, res) => {
-  res.clearCookie('auth_token', {
-    httpOnly: true,
-    sameSite: nodeEnv === 'production' ? 'none' : 'lax',
-    secure: nodeEnv === 'production',
-    path: '/',
-  });
-  res.status(200).json({ message: 'Logged out successfully' });
-});
+router.post(
+  '/logout',
+  asyncHandler(async (req, res) => {
+    const token = extractToken(req);
+    if (token) {
+      await revokeToken(token);
+    }
+    res.clearCookie('auth_token', {
+      httpOnly: true,
+      sameSite: nodeEnv === 'production' ? 'none' : 'lax',
+      secure: nodeEnv === 'production',
+      path: '/',
+    });
+    res.status(200).json({ message: 'Logged out successfully' });
+  })
+);
 
 router.get('/me', authenticate, (req, res) => {
   res.status(200).json({ user: req.user });

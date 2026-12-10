@@ -45,6 +45,16 @@ const authenticate = asyncHandler(async (req, _res, next) => {
     throw new AppError(401, 'INVALID_TOKEN', 'Invalid or expired authentication token');
   }
 
+  if (payload.jti) {
+    const revokedRes = await pool.query(
+      'SELECT 1 FROM revoked_tokens WHERE jti = $1',
+      [String(payload.jti)]
+    );
+    if (revokedRes.rows.length > 0) {
+      throw new AppError(401, 'TOKEN_REVOKED', 'Authentication token has been revoked');
+    }
+  }
+
   const userRes = await pool.query(
     'SELECT id, name, email, role, created_at FROM users WHERE id = $1',
     [payload.sub]
@@ -87,4 +97,5 @@ function requireRole(...allowedRoles) {
 module.exports = {
   authenticate,
   requireRole,
+  extractToken,
 };

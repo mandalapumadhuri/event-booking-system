@@ -120,3 +120,23 @@ This document tracks the development process, prompts, issues encountered, corre
 
 
 
+
+---
+
+## Phase 8: Interactive G1–G5 Homepage Demos, G4 Rectification & Security Hardening
+
+### Implementation
+- Made the four homepage guarantee cards interactive and keyboard accessible (`frontend/src/pages/HomePage.jsx`), opening a responsive 5-tab modal (`frontend/src/components/guarantees/GuaranteeDemoModal.jsx`) with live API-backed demos:
+  - `G1OversellingDemo.jsx`: Fires concurrent `POST /api/holds` calls via `Promise.all` to demonstrate `FOR UPDATE` serialization (`201` winners vs `409 INSUFFICIENT_SEATS` rejections) with one-click cleanup.
+  - `G2ExpiryDemo.jsx`: Supports short-TTL holds (`POST /api/demo/short-hold`) and standard holds with live countdown, verifying lazy expiration (`GET /api/holds/:id`), automatic seat restoration (`GET /api/events/:id`), and `409 HOLD_EXPIRED` rejection.
+  - `G3IdempotencyDemo.jsx`: Demonstrates sequential and 3x concurrent confirmation retries with a shared `crypto.randomUUID()` idempotency key (`201` followed by `200 idempotentReplay: true`).
+  - `G4OwnershipDemo.jsx`: Demonstrates both authorized owner verification (`200 OK`) and cross-user isolation (`403` blocked safely) via `POST /api/demo/ownership-target` without disturbing the signed-in user's session.
+  - `G5ReconciliationDemo.jsx`: Displays live `available = capacity - active_holds - confirmed_bookings` metrics and stacked capacity bar from `GET /api/events/:id`.
+- Added non-breaking `backend/src/routes/demo.routes.js` (`/api/demo/short-hold`, `/api/demo/ownership-target`) and `backend/tests/demo.test.mjs`.
+- Added immediate JWT revocation on `POST /api/auth/logout` (`backend/migrations/003_revoked_tokens.sql`, `jti` claims in `auth.service.js`, and `revoked_tokens` lookup in `middleware/auth.js`) so logged-out Bearer tokens immediately fail with `401 TOKEN_REVOKED`.
+- Created `THREATS.md` mapping all threat scenarios to server-side mitigations and Vitest integration tests.
+
+### Issues & Corrections During Interactive Demo & Deployment
+- **Auth Cookie Overwrite Rejected:** Initial idea to simulate a second user in the browser by calling `/api/auth/login` would overwrite the user's `HttpOnly` `auth_token` cookie; replaced with `/api/demo/ownership-target` so cross-user checks run against real foreign rows without touching browser auth cookies.
+- **G4 UI Framing Fix:** First version of `G4OwnershipDemo.jsx` displayed red `403 FORBIDDEN` alert banners that looked like a broken state. Refactored `G4OwnershipDemo.jsx` to verify authorized owner access (`200 OK` via `Verify Own Hold`) alongside calm, clearly labeled `G4 Verified` cross-user protection checks.
+- **Local vs. Hosted Verification:** Diagnosed `500` proxy errors during testing caused by backend cold-start/stopped local process, and verified live Render deployment (`seatlock-frontend-o8c3.onrender.com` and `event-booking-system-3-jwr1.onrender.com`).
